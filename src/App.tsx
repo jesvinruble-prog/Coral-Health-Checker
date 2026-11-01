@@ -33,6 +33,7 @@ import { UploadDropzone } from './components/UploadDropzone';
 import { ResultsDisplay } from './components/ResultsDisplay';
 import { CameraModal } from './components/CameraModal';
 import { HistoryList } from './components/HistoryList';
+import { QrCodeModal } from './components/QrCodeModal';
 
 export default function App() {
   // Model state
@@ -50,6 +51,9 @@ export default function App() {
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = useState(false);
+
+  // QR code modal state
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
   // Ref to hold the active loaded model instance
   const modelRef = useRef<TeachableMachineModel | null>(null);
@@ -169,6 +173,40 @@ export default function App() {
           backgroundSize: '100% 32px',
         }}
       />
+
+      {/* Top Right QR Code Button */}
+      <button
+        type="button"
+        onClick={() => setIsQrModalOpen(true)}
+        aria-label="Scan or view QR code to share"
+        title="View QR Code & shareable link"
+        className="fixed top-3.5 right-3.5 sm:top-5 sm:right-5 z-40 bg-[#fefcf8]/95 hover:bg-white text-slate-700 hover:text-sky-700 p-2 sm:px-3 sm:py-2 rounded-2xl border border-[#e2dcd0] shadow-sm hover:shadow-md transition-all duration-200 flex items-center gap-2 cursor-pointer group"
+      >
+        {/* Simple clean SVG of a QR code */}
+        <svg
+          className="w-5 h-5 text-sky-700 group-hover:scale-105 transition-transform"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <path d="M14 14h2v2h-2z" fill="currentColor" stroke="none" />
+          <path d="M19 14h2v5h-2z" fill="currentColor" stroke="none" />
+          <path d="M14 19h5v2h-5z" fill="currentColor" stroke="none" />
+          <path d="M7 7h.01" strokeWidth="3" />
+          <path d="M18 7h.01" strokeWidth="3" />
+          <path d="M7 18h.01" strokeWidth="3" />
+        </svg>
+        <span className="text-xs font-bold text-slate-700 group-hover:text-sky-900 hidden sm:inline">
+          QR Code
+        </span>
+      </button>
 
       {/* Main Container */}
       <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
@@ -294,6 +332,12 @@ export default function App() {
         isOpen={isCameraOpen}
         onClose={() => setIsCameraOpen(false)}
         onCapture={handleCameraCapture}
+      />
+
+      {/* QR Code Sharing Modal */}
+      <QrCodeModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
       />
 
       {/* Footer Disclaimer as specified */}
