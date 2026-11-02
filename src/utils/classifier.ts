@@ -5,7 +5,14 @@ import { HealthStatusType, PredictionResult, TeachableMachineModel } from '../ty
  * Keep this clearly labeled constant at the top of the script so it can be changed easily.
  * Must end with a trailing slash as per Teachable Machine API requirements.
  */
-export const MODEL_URL = 'https://teachablemachine.withgoogle.com/models/TiYAYFStE/';
+export const MODEL_URL = 'https://teachablemachine.withgoogle.com/models/mOT4z1xRy/';
+
+/**
+ * LOCAL SAME-ORIGIN MODEL FALLBACK
+ * Bundled directly in /public/model/ to guarantee 100% reliable loading on
+ * school networks (e.g., Securly, Lightspeed, GoGuardian) that block external domains.
+ */
+export const LOCAL_MODEL_URL = '/model/';
 
 /**
  * Editable keyword lists for health classification.
@@ -39,13 +46,13 @@ export const LOW_CONFIDENCE_THRESHOLD = 0.60;
 /**
  * Determine health status styling from class name.
  * Green: contains healthy keywords
- * Red: contains bleach, disease, dead, damage, sick keywords
+ * Red: contains bleach, disease, dead, damage, sick, unhealthy keywords
  * Yellow: ambiguous or other
  */
 export function determineStatusType(className: string): HealthStatusType {
   const normalized = (className || '').toLowerCase().trim();
 
-  // Check danger keywords first
+  // Check danger keywords first (e.g. 'unhealthy', 'bleached')
   for (const keyword of DANGER_KEYWORDS) {
     if (normalized.includes(keyword)) {
       return 'danger';
@@ -85,29 +92,95 @@ export function formatPercentage(probability: number): string {
 }
 
 /**
- * Asynchronously loads the Teachable Machine model from the hosted URL.
+ * Ensures TensorFlow.js and Teachable Machine libraries are loaded into window,
+ * automatically falling back to local /vendor/ files if CDNs are blocked on school networks.
+ */
+export async function ensureLibrariesLoaded(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+
+  // Poll for libraries initialized by index.html loader
+  let attempts = 0;
+  while ((!window.tmImage || !window.tf) && attempts < 25) {
+    await new Promise((r) => setTimeout(r, 150));
+    attempts++;
+  }
+
+  // If tf is still missing (e.g. ultra-strict network block), inject local /vendor/tf.min.js
+  if (!window.tf) {
+    await new Promise<boolean>((resolve) => {
+      const s = document.createElement('script');
+      s.src = '/vendor/tf.min.js';
+      s.async = false;
+      s.onload = () => resolve(true);
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+    });
+  }
+
+  // Once tf is confirmed, inject local /vendor/teachablemachine-image.min.js
+  if (!window.tmImage && window.tf) {
+    await new Promise<boolean>((resolve) => {
+      const s = document.createElement('script');
+      s.src = '/vendor/teachablemachine-image.min.js';
+      s.async = false;
+      s.onload = () => resolve(true);
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+    });
+  }
+
+  return !!(window.tmImage && window.tf);
+}
+
+/**
+ * Asynchronously loads the Teachable Machine model.
+ * Resilient to school firewalls: tries the hosted Google link first (home network),
+ * and automatically falls back to the bundled local same-origin model at /model/
+ * if the school network blocks external domain requests.
  */
 export async function loadModel(customUrl = MODEL_URL): Promise<TeachableMachineModel> {
-  const url = customUrl.endsWith('/') ? customUrl : `${customUrl}/`;
-  const modelJsonUrl = `${url}model.json`;
-  const metadataJsonUrl = `${url}metadata.json`;
-
   if (typeof window === 'undefined') {
     throw new Error('Window environment is required to load Teachable Machine');
   }
 
+  // Ensure libraries are present (auto-heals CDN blocks on school networks)
+  await ensureLibrariesLoaded();
+
   if (!window.tmImage) {
     throw new Error(
-      'Teachable Machine library is not loaded. Please verify your internet connection and CDN scripts.'
+      'Teachable Machine library is not loaded. Please verify your connection or local vendor files.'
     );
   }
 
+  const normalizedPrimary = customUrl.endsWith('/') ? customUrl : `${customUrl}/`;
+
+  // First attempt: Primary URL (for home network or unrestricted connections)
   try {
-    const loadedModel = await window.tmImage.load(modelJsonUrl, metadataJsonUrl);
+    const loadedModel = await window.tmImage.load(
+      `${normalizedPrimary}model.json`,
+      `${normalizedPrimary}metadata.json`
+    );
     return loadedModel;
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to load Teachable Machine model from ${url}. (${msg})`);
+  } catch (primaryError) {
+    // If running on a school network that blocks teachablemachine.withgoogle.com,
+    // seamlessly fall back to the bundled local same-origin model at /model/
+    if (normalizedPrimary !== LOCAL_MODEL_URL) {
+      console.warn(
+        `Primary model URL (${normalizedPrimary}) was unreachable (e.g. school network firewall block). Falling back to bundled local model at ${LOCAL_MODEL_URL}...`,
+        primaryError
+      );
+      try {
+        const localModel = await window.tmImage.load(
+          `${LOCAL_MODEL_URL}model.json`,
+          `${LOCAL_MODEL_URL}metadata.json`
+        );
+        return localModel;
+      } catch (localError) {
+        const msg = localError instanceof Error ? localError.message : String(localError);
+        throw new Error(`Failed to load both primary and local fallback model. (${msg})`);
+      }
+    }
+    throw primaryError;
   }
 }
 

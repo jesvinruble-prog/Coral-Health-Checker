@@ -1,6 +1,6 @@
 {
   "name": "Coral Health Checker",
   "description": "Classify coral photos into healthy or bleached states using on-device Teachable Machine model with creamy blue ocean aesthetics.",
-  "requestFramePermissions": ["camera"],
+  "requestFramePermissions": [],
   "majorCapabilities": []
 }

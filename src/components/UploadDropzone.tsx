@@ -1,5 +1,5 @@
 import React, { useRef, useState, DragEvent, ChangeEvent } from 'react';
-import { Camera, Image as ImageIcon, RefreshCw, X, AlertCircle } from 'lucide-react';
+import { Image as ImageIcon, RefreshCw, X, AlertCircle } from 'lucide-react';
 
 interface UploadDropzoneProps {
   onImageSelected: (dataUrl: string, fileName: string) => void;
@@ -7,7 +7,6 @@ interface UploadDropzoneProps {
   onClearPreview: () => void;
   isModelReady: boolean;
   isAnalyzing: boolean;
-  onOpenCamera: () => void;
 }
 
 export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
@@ -16,7 +15,6 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
   onClearPreview,
   isModelReady,
   isAnalyzing,
-  onOpenCamera,
 }) => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -226,8 +224,8 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
               Drag & drop photo here or tap to select
             </p>
 
-            {/* Quick Action buttons */}
-            <div className="mt-3.5 flex items-center gap-2.5">
+            {/* Browse Photo button */}
+            <div className="mt-3.5 flex items-center justify-center">
               <button
                 type="button"
                 onClick={(e) => {
@@ -235,23 +233,10 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
                   fileInputRef.current?.click();
                 }}
                 disabled={!isModelReady}
-                className="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-semibold text-xs shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-bold text-xs shadow-sm hover:shadow transition-all flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
               >
-                <ImageIcon className="w-3.5 h-3.5" />
+                <ImageIcon className="w-4 h-4" />
                 Browse Photo
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenCamera();
-                }}
-                disabled={!isModelReady}
-                className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 disabled:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-xs shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Camera className="w-3.5 h-3.5 text-sky-600" />
-                Use Camera
               </button>
             </div>
           </div>

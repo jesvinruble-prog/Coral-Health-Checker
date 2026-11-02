@@ -1,6 +1,6 @@
 /**
  * Coral Health Checker
- * Based on Google Teachable Machine model: https://teachablemachine.withgoogle.com/models/TiYAYFStE/
+ * Based on Google Teachable Machine model: https://teachablemachine.withgoogle.com/models/mOT4z1xRy/
  * Layout faithfully matching notebook design sketch by Team 1 / Jesvin Ruble.
  */
 
@@ -31,7 +31,6 @@ import {
 } from './components/SketchAnnotations';
 import { UploadDropzone } from './components/UploadDropzone';
 import { ResultsDisplay } from './components/ResultsDisplay';
-import { CameraModal } from './components/CameraModal';
 import { HistoryList } from './components/HistoryList';
 import { QrCodeModal } from './components/QrCodeModal';
 
@@ -49,9 +48,6 @@ export default function App() {
   // History state (last 5 results, in-memory)
   const [history, setHistory] = useState<AnalysisRecord[]>([]);
 
-  // Camera modal state
-  const [isCameraOpen, setIsCameraOpen] = useState(false);
-
   // QR code modal state
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
@@ -62,13 +58,6 @@ export default function App() {
   const initializeModel = useCallback(async () => {
     setModelStatus('loading');
     setModelErrorMessage(null);
-
-    // Wait briefly if CDN scripts are still initializing
-    let attempts = 0;
-    while (!window.tmImage && attempts < 15) {
-      await new Promise((res) => setTimeout(res, 200));
-      attempts++;
-    }
 
     try {
       const loaded = await loadModel(MODEL_URL);
@@ -139,12 +128,6 @@ export default function App() {
     runClassification(dataUrl, fileName);
   };
 
-  // Handle capture from camera modal
-  const handleCameraCapture = (dataUrl: string) => {
-    setPreviewUrl(dataUrl);
-    runClassification(dataUrl, 'Webcam Capture');
-  };
-
   // Clear preview and active predictions
   const handleClearPreview = () => {
     setPreviewUrl(null);
@@ -173,6 +156,28 @@ export default function App() {
           backgroundSize: '100% 32px',
         }}
       />
+
+      {/* Top Left CORALIX Brand Logo & Text */}
+      <a
+        href="/"
+        className="fixed top-3 left-3 sm:top-5 sm:left-6 z-40 flex items-center gap-2.5 sm:gap-3 select-none no-underline transition-opacity hover:opacity-90"
+        aria-label="CORALIX Home"
+      >
+        <img
+          src="/bombo.png"
+          alt="CORALIX Logo"
+          className="w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 rounded-full object-cover shrink-0"
+        />
+        <span
+          className="text-xl sm:text-2xl font-black tracking-tight text-black uppercase leading-none"
+          style={{
+            fontFamily: "'Space Grotesk', system-ui, -apple-system, sans-serif",
+            letterSpacing: '-0.03em',
+          }}
+        >
+          CORALIX
+        </span>
+      </a>
 
       {/* Top Right QR Code Button */}
       <button
@@ -302,7 +307,6 @@ export default function App() {
                 onClearPreview={handleClearPreview}
                 isModelReady={modelStatus === 'ready'}
                 isAnalyzing={isAnalyzing}
-                onOpenCamera={() => setIsCameraOpen(true)}
               />
 
               {/* Horizontal Probability Bars & Top Result from sketch */}
@@ -326,13 +330,6 @@ export default function App() {
           </div>
         </main>
       </div>
-
-      {/* Camera Capture Modal */}
-      <CameraModal
-        isOpen={isCameraOpen}
-        onClose={() => setIsCameraOpen(false)}
-        onCapture={handleCameraCapture}
-      />
 
       {/* QR Code Sharing Modal */}
       <QrCodeModal

@@ -2,7 +2,7 @@ import React from 'react';
 
 export const SketchHeader: React.FC = () => {
   return (
-    <header className="text-center pt-8 pb-4 relative z-10">
+    <header className="text-center pt-20 sm:pt-10 pb-4 relative z-10">
       <div className="inline-block relative">
         <h1 
           className="text-4xl md:text-5xl font-extrabold tracking-tight text-[#0f2b48]"
