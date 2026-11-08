@@ -20,7 +20,7 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
   if (predictions.length === 0) {
     return (
       <div className="w-full mt-6 py-6 text-center text-slate-400">
-        <p className="text-sm">Upload or capture a coral picture to see real-time health analysis.</p>
+        <p className="text-sm">Upload or paste a coral picture to see real-time health analysis.</p>
       </div>
     );
   }

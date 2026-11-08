@@ -1,5 +1,5 @@
-import React, { useRef, useState, DragEvent, ChangeEvent } from 'react';
-import { Image as ImageIcon, RefreshCw, X, AlertCircle } from 'lucide-react';
+import React, { useRef, useState, useEffect, DragEvent, ChangeEvent } from 'react';
+import { Image as ImageIcon, RefreshCw, X, AlertCircle, ClipboardPaste } from 'lucide-react';
 
 interface UploadDropzoneProps {
   onImageSelected: (dataUrl: string, fileName: string) => void;
@@ -18,14 +18,31 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
 }) => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isAwaitingPaste, setIsAwaitingPaste] = useState(false);
+  const [isMobileDevice, setIsMobileDevice] = useState(false);
+  const [pastedUrl, setPastedUrl] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pasteCaptureRef = useRef<HTMLDivElement>(null);
+
+  // Detect mobile/tablet/touch device for tailored guidance
+  useEffect(() => {
+    const checkMobile = () => {
+      const isTouch = typeof window !== 'undefined' && (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
+      const isSmallOrTablet = typeof window !== 'undefined' && window.innerWidth <= 1024;
+      setIsMobileDevice(Boolean(isTouch || isSmallOrTablet));
+    };
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
 
   const processFile = (file: File) => {
     setUploadError(null);
+    setIsAwaitingPaste(false);
 
     // Validate mime type
     if (!file.type.startsWith('image/')) {
-      setUploadError('Please select a valid image file (JPG, PNG, WEBP).');
+      setUploadError('Please select or paste a valid image file (JPG, PNG, WEBP).');
       return;
     }
 
@@ -39,7 +56,7 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
     reader.onload = (e) => {
       const result = e.target?.result as string;
       if (result) {
-        onImageSelected(result, file.name);
+        onImageSelected(result, file.name || 'Pasted Image');
       }
     };
     reader.onerror = () => {
@@ -47,6 +64,141 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
     };
     reader.readAsDataURL(file);
   };
+
+  // Helper to extract image file or URL from ClipboardEvent
+  const extractImageFromClipboard = (e: ClipboardEvent): { file?: File; url?: string } | null => {
+    const clipboardData = e.clipboardData;
+    if (!clipboardData) return null;
+
+    // 1. Check for files
+    if (clipboardData.files && clipboardData.files.length > 0) {
+      for (let i = 0; i < clipboardData.files.length; i++) {
+        const file = clipboardData.files[i];
+        if (file.type.startsWith('image/')) {
+          return { file };
+        }
+      }
+    }
+
+    // 2. Check items for image blobs
+    if (clipboardData.items && clipboardData.items.length > 0) {
+      for (let i = 0; i < clipboardData.items.length; i++) {
+        const item = clipboardData.items[i];
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) return { file };
+        }
+      }
+    }
+
+    // 3. Check HTML for <img> tags (common when copying from web pages)
+    const html = clipboardData.getData('text/html');
+    if (html) {
+      const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+      if (match && match[1]) {
+        return { url: match[1] };
+      }
+    }
+
+    // 4. Check plain text for image URLs or base64 data URIs
+    const text = clipboardData.getData('text/plain')?.trim();
+    if (text) {
+      if (text.startsWith('data:image/') || /^https?:\/\/.*\.(jpe?g|png|webp|gif|bmp)(\?.*)?$/i.test(text)) {
+        return { url: text };
+      }
+    }
+
+    return null;
+  };
+
+  // Zero-permission button click handler
+  const handlePasteFromClipboard = async (e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+    }
+    if (!isModelReady || isAnalyzing) return;
+    setUploadError(null);
+
+    // 1. Silently attempt async clipboard read if supported and permitted
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.read) {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imageType = item.types.find((type) => type.startsWith('image/'));
+          if (imageType) {
+            const blob = await item.getType(imageType);
+            const file = new File([blob], 'pasted-coral-image.png', { type: imageType });
+            processFile(file);
+            return;
+          }
+        }
+      }
+    } catch {
+      // Browser permissions policy or iframe blocked direct read; fallback seamlessly below
+    }
+
+    // 2. Silently attempt reading clipboard text for image URLs
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (text.startsWith('data:image/') || /^https?:\/\/.*\.(jpe?g|png|webp|gif|bmp)(\?.*)?$/i.test(text)) {
+          onImageSelected(text, 'pasted-coral-image');
+          setIsAwaitingPaste(false);
+          return;
+        }
+      }
+    } catch {
+      // Ignore
+    }
+
+    // 3. Instead of displaying a permissions error, activate instant paste capture
+    setIsAwaitingPaste(true);
+    setTimeout(() => {
+      pasteCaptureRef.current?.focus();
+    }, 50);
+  };
+
+  // Submit manual image URL (common on mobile copying image address)
+  const handleUrlSubmit = () => {
+    const url = pastedUrl.trim();
+    if (!url) return;
+    setUploadError(null);
+
+    if (!url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('data:image/')) {
+      setUploadError('Please enter a valid image web address (starting with http:// or https://)');
+      return;
+    }
+
+    setIsAwaitingPaste(false);
+    setPastedUrl('');
+    onImageSelected(url, 'Linked Coral Image');
+  };
+
+  // Global & component paste listener (Ctrl+V / Cmd+V / touch paste)
+  useEffect(() => {
+    const handleNativePaste = (e: ClipboardEvent) => {
+      if (!isModelReady || isAnalyzing) return;
+
+      const extracted = extractImageFromClipboard(e);
+      if (extracted) {
+        e.preventDefault();
+        setUploadError(null);
+        setIsAwaitingPaste(false);
+        if (extracted.file) {
+          processFile(extracted.file);
+        } else if (extracted.url) {
+          onImageSelected(extracted.url, 'pasted-coral-image');
+        }
+      } else if (isAwaitingPaste) {
+        setUploadError('No image detected in clipboard. Please copy an image first.');
+      }
+    };
+
+    window.addEventListener('paste', handleNativePaste);
+    return () => {
+      window.removeEventListener('paste', handleNativePaste);
+    };
+  }, [isModelReady, isAnalyzing, isAwaitingPaste]);
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -173,6 +325,88 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
               </div>
             )}
           </div>
+        ) : isAwaitingPaste ? (
+          /* Zero-Permission Instant Paste Capture State (Optimized for Mobile/Tablet & Desktop) */
+          <div className="flex flex-col items-center justify-center py-2 px-3 w-full max-w-sm text-center">
+            <div className="w-12 h-12 rounded-2xl bg-sky-100 border-2 border-sky-300 flex items-center justify-center text-sky-700 mb-1.5 shadow-inner">
+              <ClipboardPaste className="w-6 h-6 text-sky-600 animate-pulse" />
+            </div>
+
+            <div 
+              className="text-xl sm:text-2xl font-extrabold text-[#0f2b48] tracking-tight leading-none"
+              style={{ fontFamily: "'Space Grotesk', system-ui, sans-serif" }}
+            >
+              {isMobileDevice ? 'Paste on Phone or Tablet' : 'Ready to Paste!'}
+            </div>
+
+            <p className="mt-1.5 text-xs text-slate-600 font-medium">
+              {isMobileDevice
+                ? 'Tap the box below and choose "Paste" from your phone menu'
+                : (
+                  <span>
+                    Press <kbd className="px-2 py-0.5 bg-white border border-slate-300 rounded font-mono font-bold text-slate-800 shadow-xs">Ctrl + V</kbd> or <kbd className="px-2 py-0.5 bg-white border border-slate-300 rounded font-mono font-bold text-slate-800 shadow-xs">⌘V</kbd> to paste
+                  </span>
+                )}
+            </p>
+
+            {/* Clickable / touch paste capture target */}
+            <div
+              ref={pasteCaptureRef}
+              tabIndex={0}
+              role="textbox"
+              aria-label="Paste image target"
+              onClick={(e) => e.stopPropagation()}
+              className="mt-2.5 w-full py-2.5 px-3 bg-sky-50 border-2 border-dashed border-sky-400 rounded-xl text-xs text-sky-900 font-semibold cursor-text focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-xs select-all touch-manipulation active:bg-sky-100"
+            >
+              <div className="flex items-center justify-center gap-1.5">
+                <ClipboardPaste className="w-4 h-4 text-sky-600 shrink-0" />
+                <span>{isMobileDevice ? 'Tap & hold here → select "Paste"' : 'Click here & press Paste'}</span>
+              </div>
+              <span className="block text-[10px] text-slate-500 font-normal mt-0.5">
+                Works with copied photos & screenshots
+              </span>
+            </div>
+
+            {/* Link input for images copied as URLs */}
+            <div 
+              className="mt-2 w-full flex items-center gap-1.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <input
+                type="url"
+                value={pastedUrl}
+                onChange={(e) => setPastedUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleUrlSubmit();
+                  }
+                }}
+                placeholder="Or paste coral image URL (http...)"
+                className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 min-w-0"
+              />
+              <button
+                type="button"
+                onClick={handleUrlSubmit}
+                disabled={!pastedUrl.trim()}
+                className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 text-white disabled:text-slate-400 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0"
+              >
+                Analyze
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsAwaitingPaste(false);
+                setPastedUrl('');
+              }}
+              className="mt-2 text-xs text-slate-500 hover:text-slate-800 font-bold underline underline-offset-2 cursor-pointer transition-colors"
+            >
+              Back to Browse
+            </button>
+          </div>
         ) : (
           /* Empty / Upload Prompt State matching paper drawing exactly */
           <div className="flex flex-col items-center justify-center py-2 px-2 max-w-sm">
@@ -224,19 +458,30 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
               Drag & drop photo here or tap to select
             </p>
 
-            {/* Browse Photo button */}
-            <div className="mt-3.5 flex items-center justify-center">
+            {/* Action Buttons: Browse Photo & Paste Image From Clipboard */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   fileInputRef.current?.click();
                 }}
-                disabled={!isModelReady}
-                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-bold text-xs shadow-sm hover:shadow transition-all flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                disabled={!isModelReady || isAnalyzing}
+                className="px-3.5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-bold text-xs shadow-sm hover:shadow transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed touch-manipulation min-h-[40px]"
               >
                 <ImageIcon className="w-4 h-4" />
                 Browse Photo
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePasteFromClipboard}
+                disabled={!isModelReady || isAnalyzing}
+                title="Paste image directly from clipboard (or press Ctrl+V)"
+                className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 disabled:bg-slate-100 text-[#0f2b48] border border-slate-300 hover:border-sky-500 font-bold text-xs shadow-xs hover:shadow transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed touch-manipulation min-h-[40px]"
+              >
+                <ClipboardPaste className="w-4 h-4 text-sky-600" />
+                Paste Image From Clipboard
               </button>
             </div>
           </div>
