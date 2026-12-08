@@ -24,6 +24,7 @@ import {
   loadModel,
   MODEL_URL,
 } from './utils/classifier';
+import { isCoralPhoto, loadCoralGate } from './utils/coralGate';
 import {
   SketchHeader,
   SketchLeftAnnotation,
@@ -44,6 +45,11 @@ export default function App() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [predictions, setPredictions] = useState<PredictionResult[]>([]);
+
+  // Message shown instead of results when a photo is rejected
+  const [notice, setNotice] = useState<string | null>(null);
+  // Lets a newer upload (or Remove) cancel an older, slower analysis
+  const runIdRef = useRef(0);
 
   // History state (last 5 results, in-memory)
   const [history, setHistory] = useState<AnalysisRecord[]>([]);
@@ -75,6 +81,8 @@ export default function App() {
 
   useEffect(() => {
     initializeModel();
+    // Start downloading the coral checker early so the first upload is faster
+    loadCoralGate().catch((err) => console.warn('Coral checker not loaded yet:', err));
   }, [initializeModel]);
 
   // 2. Classify an Image DataURL
@@ -83,7 +91,10 @@ export default function App() {
       const activeModel = modelRef.current;
       if (!activeModel) return;
 
+      const runId = ++runIdRef.current;
       setIsAnalyzing(true);
+      setNotice(null);
+      setPredictions([]);
       try {
         // Load into HTMLImageElement
         const img = new Image();
@@ -95,7 +106,25 @@ export default function App() {
           img.onerror = () => reject(new Error('Failed to render selected image'));
         });
 
+        // Gate: only real coral photos reach the health model
+        let isCoral: boolean;
+        try {
+          isCoral = await isCoralPhoto(imageUrl);
+        } catch (err) {
+          console.error('Coral checker failed:', err);
+          if (runId === runIdRef.current) {
+            setNotice('The photo checker could not run. Check your internet connection and upload the photo again.');
+          }
+          return;
+        }
+        if (runId !== runIdRef.current) return;
+        if (!isCoral) {
+          setNotice('This does not look like a coral. Please upload a real coral photo.');
+          return;
+        }
+
         const results = await classifyImage(activeModel, img);
+        if (runId !== runIdRef.current) return;
         setPredictions(results);
 
         if (results.length > 0) {
@@ -115,8 +144,11 @@ export default function App() {
         }
       } catch (err) {
         console.error('Inference error:', err);
+        if (runId === runIdRef.current) {
+          setNotice('This image could not be opened. Please upload a different photo.');
+        }
       } finally {
-        setIsAnalyzing(false);
+        if (runId === runIdRef.current) setIsAnalyzing(false);
       }
     },
     []
@@ -130,12 +162,18 @@ export default function App() {
 
   // Clear preview and active predictions
   const handleClearPreview = () => {
+    runIdRef.current++;
+    setIsAnalyzing(false);
+    setNotice(null);
     setPreviewUrl(null);
     setPredictions([]);
   };
 
   // Select historical record to view
   const handleSelectHistoryRecord = (record: AnalysisRecord) => {
+    runIdRef.current++;
+    setIsAnalyzing(false);
+    setNotice(null);
     setPreviewUrl(record.imageUrl);
     setPredictions(record.predictions);
     window.scrollTo({ top: 120, behavior: 'smooth' });
@@ -310,10 +348,24 @@ export default function App() {
               />
 
               {/* Horizontal Probability Bars & Top Result from sketch */}
-              <ResultsDisplay
-                predictions={predictions}
-                isAnalyzing={isAnalyzing}
-              />
+              {notice ? (
+                <div
+                  role="alert"
+                  className="w-full mt-6 p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-900 flex items-center gap-3 shadow-sm"
+                >
+                  <AlertCircle className="w-6 h-6 text-amber-600 shrink-0" />
+                  <p className="text-sm md:text-base font-bold">{notice}</p>
+                </div>
+              ) : isAnalyzing ? (
+                <p role="status" className="w-full mt-6 text-center text-sm text-slate-500">
+                  Checking your photo... the first time can take a few minutes.
+                </p>
+              ) : (
+                <ResultsDisplay
+                  predictions={predictions}
+                  isAnalyzing={isAnalyzing}
+                />
+              )}
 
               {/* In-memory History of last 5 scans */}
               <HistoryList
