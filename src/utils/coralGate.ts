@@ -4,7 +4,8 @@
  * Uses a pre-trained CLIP model in the browser, so no training and no API key.
  */
 
-const LIBRARY_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+// Served by this site itself (get-checker.mjs puts the files there during the build)
+const LIBRARY_URL = '/ai/lib/transformers.min.js';
 const CHECKER_MODEL = 'Xenova/clip-vit-base-patch32';
 
 /** Raise (e.g. 0.7) if non-corals get through. Lower (e.g. 0.35) if real corals get rejected. */
@@ -49,7 +50,10 @@ export function loadCoralGate(): Promise<Classifier> {
   if (!checkerPromise) {
     checkerPromise = (async () => {
       const lib = await import(/* @vite-ignore */ LIBRARY_URL);
-      lib.env.allowLocalModels = false;
+      lib.env.allowLocalModels = true;
+      lib.env.allowRemoteModels = false;
+      lib.env.localModelPath = '/ai/models/';
+      lib.env.backends.onnx.wasm.wasmPaths = '/ai/lib/';
       return (await lib.pipeline('zero-shot-image-classification', CHECKER_MODEL, {
         dtype: 'q8',
       })) as Classifier;
